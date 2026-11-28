@@ -76,6 +76,19 @@ a:hover {
   color: #8ecbff;
 }
 
+/* Inline links inside body copy need a non-colour cue. */
+main p a,
+main li a {
+  text-decoration: underline;
+  text-decoration-color: rgba(24, 154, 255, 0.42);
+  text-underline-offset: 3px;
+}
+
+main p a:hover,
+main li a:hover {
+  text-decoration-color: rgba(142, 203, 255, 0.85);
+}
+
 h1,
 h2,
 h3 {
@@ -737,6 +750,8 @@ kbd {
 }
 
 .feature {
+  display: flex;
+  flex-direction: column;
   padding: 26px 24px 28px;
   transition: transform 0.28s var(--ease), border-color 0.28s ease,
     box-shadow 0.28s ease;
@@ -784,6 +799,32 @@ kbd {
 
 .feature code {
   font-size: 0.82em;
+}
+
+.feature-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-top: auto;
+  padding-top: 16px;
+  color: #7cc4ff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: color 0.2s ease, gap 0.2s var(--ease);
+}
+
+.feature-link span {
+  transition: transform 0.2s var(--ease);
+}
+
+.feature-link:hover {
+  color: #a9dbff;
+}
+
+.feature-link:hover span {
+  transform: translateX(3px);
 }
 
 /* --------------------------------------------------------------------------
