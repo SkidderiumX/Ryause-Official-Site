@@ -12,7 +12,7 @@
   <meta property="og:image" content="assets/img/gui.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/style.css?v=1">
+  <link rel="stylesheet" href="assets/css/style.css?v=2">
   <script src="assets/js/site.js" defer></script>
 </head>
 <body>
@@ -248,7 +248,7 @@
               <span class="step-num">2</span>
               <div>
                 <h3>Drop the jar into <code>mods</code></h3>
-                <p>Builds are named <code>Ryause-MMDDYY+n.jar</code>. Put one in <code>.minecraft/mods</code> — nothing else is required. No jar yet? Run <code>.\gradlew.bat build</code>; the output lands in <code>Ryause-Build\</code>.</p>
+                <p>The latest build is <code>Ryause-120126+1.jar</code>. Put it in <code>.minecraft/mods</code> — nothing else is required. Prefer to build from source? Run <code>.\gradlew.bat build</code>; the output lands in <code>Ryause-Build\</code>.</p>
               </div>
             </li>
             <li>
@@ -281,12 +281,15 @@
           <h3>Latest build</h3>
           <p class="muted">
             Builds are cut from source with the Gradle wrapper. The jar is
-            self-contained — no installer, no external dependencies.
+            self-contained — no installer, no external dependencies. Click the build below to download it.
           </p>
-          <div class="build-row">
-            <code>Ryause-MMDDYY+n.jar</code>
+          <a class="build-row build-download" href="https://github.com/SkidderiumX/Ryause/releases/download/u1/Ryause-120126%2B1.jar" download aria-label="Download Ryause-120126+1.jar for Minecraft 1.8.9">
+            <span class="build-file">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v8m0 0 3-3m-3 3-3-3M2.5 11v2.5h11V11"/></svg>
+              <code>Ryause-120126+1.jar</code>
+            </span>
             <span class="pill">1.8.9</span>
-          </div>
+          </a>
         </aside>
       </div>
     </section>

@@ -101,7 +101,7 @@ included at `assets/fonts/OFL.txt`.
 | Copy, sections, FAQ | `index.html` |
 | Colours, spacing, typography | `:root` in `assets/css/style.css` |
 | Profile repository, refresh behaviour | `assets/js/site.js` |
-| Client download link | `#download` in `index.html` |
+| Client download link | `#download` in `index.html` (latest build links to the GitHub release asset) |
 | Screenshot | `assets/img/gui.png` |
 | GUI preview layout, colours, animations | `assets/css/clickgui.css` |
 | GUI preview behaviour, state, profile loading | `assets/js/clickgui.js` |
