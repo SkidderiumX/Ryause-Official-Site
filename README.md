@@ -13,6 +13,7 @@ served by GitHub Pages, Codeberg Pages, Cloudflare Pages, or any static host.
 ```
 index.html              landing page
 clickgui.html           interactive ClickGUI preview
+login.html              Discord OAuth2 callback / sign-in page
 404.html                not-found page
 robots.txt
 assets/
@@ -21,6 +22,7 @@ assets/
     css/clickgui.css    GUI preview layout, colours and animations
     js/site.js          profile loading, navigation, copy buttons
     js/clickgui.js      ClickGUI preview engine (layout, state, profiles)
+    js/auth.js          Discord login (OAuth2 + PKCE) and header account chip
     data/modules.js     generated module + setting dump (window.RYAUSE_MODULES)
     fonts/Monocraft.woff2  pixel font used inside the GUI canvas
     fonts/OFL.txt       Monocraft SIL Open Font License
@@ -28,6 +30,35 @@ assets/
 tools/
     export-modules.py   regenerates assets/data/modules.js
 ```
+
+## Discord login
+
+The header of `index.html` and `clickgui.html` shows a **Login** button; `login.html` handles
+the OAuth2 callback. The page uses the authorization-code flow with **PKCE**, so it works on a
+static host and the Discord **Client Secret is never stored in this repository**.
+
+Discord Developer Portal setup:
+
+1. Create (or open) the application.
+2. Open **OAuth2 → Redirects** and add:
+
+   ```
+   https://skidderiumx.github.io/Ryause-Official-Site/login.html
+   ```
+
+3. Copy the **Client ID** into `CONFIG.clientId` at the top of `assets/js/auth.js`.
+4. Leave `CONFIG.redirectUri` empty to derive `<origin><folder>/login.html`, or set it
+   explicitly to the exact URL registered above.
+
+The requested scope is `identify` (user id, username, display name, avatar). Change
+`CONFIG.scope` if you add `email` later. Tokens are kept in `localStorage` and discarded when
+they expire; **Log out** in the header menu clears them.
+
+> **Local preview:** the redirect URI must match exactly. To test on
+> `http://localhost:3000`, add `http://localhost:3000/login.html` to the portal as well, and
+> serve the folder with the command below. Registration and server-side profile storage are
+> intentionally not implemented yet — those need a backend and the Client Secret must stay on
+> that backend.
 
 ## Local preview
 
