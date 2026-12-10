@@ -1,27 +1,19 @@
-/* Ryause Discord login — OAuth2 authorization-code flow with PKCE, browser only.
-   The Client Secret is never needed here: Discord treats this as a public client. */
+/* Ryause Discord login — powered by Supabase Auth.
+   The publishable key is safe to ship: Row Level Security decides what the browser may read.
+   Never put a secret key (sb_secret_...) in this file. */
 (function () {
   "use strict";
 
-  var CONFIG = {
-    // Discord Developer Portal -> OAuth2 -> Client ID (public, safe to ship).
-    clientId: "1580502190416732243",
-    // Leave empty to use <origin><current folder>/login.html. Must match the portal exactly.
-    redirectUri: "",
-    // identify = user id, username, display name and avatar. Add "email" later if needed.
-    scope: "identify"
-  };
+  var SUPABASE_URL = "https://lqkokegmgwtfilscrjay.supabase.co";
+  var SUPABASE_KEY = "sb_publishable_yAscorxG2u_4RzhslsMybw_uWe-mwiu";
+  var STORAGE_KEY = "ryause.auth";
 
-  var STORE = {
-    session: "ryause.auth.session",
-    flow: "ryause.auth.flow"
-  };
-
+  var client = null;
   var busy = false;
   var accountMenuOpen = false;
 
   /* ----------------------------------------------------------------------
-     Small helpers
+     Helpers
      ---------------------------------------------------------------------- */
 
   function basePath() {
@@ -33,207 +25,81 @@
   }
 
   function redirectUri() {
-    var configured = String(CONFIG.redirectUri || "").trim();
-    return configured || location.origin + basePath() + "login.html";
-  }
-
-  function isConfigured() {
-    return /^\d{15,25}$/.test(String(CONFIG.clientId || "").trim());
+    return location.origin + basePath() + "login.html";
   }
 
   function isLoginPage() {
     return document.body && document.body.getAttribute("data-auth-page") === "login";
   }
 
-  function readJson(storage, key) {
-    try {
-      return JSON.parse(storage.getItem(key) || "null");
-    } catch (error) {
-      return null;
-    }
+  function isConfigured() {
+    return /^https?:\/\/.+\.supabase\.co\/?$/.test(SUPABASE_URL) && String(SUPABASE_KEY).length > 20;
   }
 
-  function writeJson(storage, key, value) {
-    try {
-      storage.setItem(key, JSON.stringify(value));
-    } catch (error) {
-      /* private mode / quota: the login still works for this tab */
-    }
-  }
+  function getClient() {
+    if (client) return client;
+    if (!isConfigured()) return null;
+    if (!window.supabase || typeof window.supabase.createClient !== "function") return null;
 
-  function remove(storage, key) {
-    try {
-      storage.removeItem(key);
-    } catch (error) {
-      /* ignore */
-    }
-  }
-
-  function readFlow() {
-    return readJson(sessionStorage, STORE.flow) || {};
-  }
-
-  function writeFlow(flow) {
-    writeJson(sessionStorage, STORE.flow, flow);
-  }
-
-  function readSession() {
-    return readJson(localStorage, STORE.session);
-  }
-
-  function saveSession(session) {
-    writeJson(localStorage, STORE.session, session);
-  }
-
-  function clearSession() {
-    remove(localStorage, STORE.session);
-  }
-
-  function randomToken(bytes) {
-    var buffer = new Uint8Array(bytes);
-    crypto.getRandomValues(buffer);
-    return base64Url(buffer);
-  }
-
-  function base64Url(bytes) {
-    var binary = "";
-    for (var index = 0; index < bytes.length; index++) {
-      binary += String.fromCharCode(bytes[index]);
-    }
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  function sha256(value) {
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then(function (digest) {
-      return base64Url(new Uint8Array(digest));
+    client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: "pkce",
+        storageKey: STORAGE_KEY
+      }
     });
+    return client;
+  }
+
+  function getSession() {
+    var sb = getClient();
+    if (!sb) return Promise.resolve(null);
+    return sb.auth.getSession().then(function (result) {
+      if (result && result.error) throw result.error;
+      return result && result.data ? result.data.session : null;
+    });
+  }
+
+  function defaultAvatar(discordId) {
+    var index = 0;
+    try {
+      index = Number((BigInt(discordId) >> BigInt(22)) % BigInt(6));
+    } catch (error) {
+      index = 0;
+    }
+    if (isNaN(index) || index < 0 || index > 5) index = 0;
+    return "https://cdn.discordapp.com/embed/avatars/" + index + ".png";
+  }
+
+  function userFromSession(session) {
+    if (!session || !session.user) return null;
+    var user = session.user;
+    var meta = user.user_metadata || {};
+    var discordId = meta.provider_id || meta.sub || "";
+    return {
+      id: discordId || user.id,
+      username: meta.user_name || meta.preferred_username ||
+        (user.email ? String(user.email).split("@")[0] : "user"),
+      name: meta.full_name || meta.name || meta.user_name || "Discord user",
+      avatar: meta.avatar_url || defaultAvatar(discordId)
+    };
+  }
+
+  function displayName(user) {
+    return (user && user.name) || "Discord user";
+  }
+
+  function avatarUrl(user, size) {
+    if (!user) return defaultAvatar("");
+    var url = user.avatar || defaultAvatar(user.id);
+    if (!size) return url;
+    return url + (url.indexOf("?") === -1 ? "?" : "&") + "size=" + size;
   }
 
   function escapeText(value) {
     return String(value == null ? "" : value);
-  }
-
-  function displayName(user) {
-    return user.global_name || user.username || "Discord user";
-  }
-
-  function avatarUrl(user, size) {
-    if (user.avatar) {
-      var extension = String(user.avatar).indexOf("a_") === 0 ? "gif" : "png";
-      return "https://cdn.discordapp.com/avatars/" + user.id + "/" + user.avatar + "." + extension +
-        "?size=" + (size || 64);
-    }
-    var index = 0;
-    try {
-      index = Number((BigInt(user.id) >> BigInt(22)) % BigInt(6));
-    } catch (error) {
-      index = 0;
-    }
-    return "https://cdn.discordapp.com/embed/avatars/" + index + ".png";
-  }
-
-  /* ----------------------------------------------------------------------
-     Session
-     ---------------------------------------------------------------------- */
-
-  function currentUser() {
-    var session = readSession();
-    if (!session || !session.user) return null;
-    if (!session.expiresAt || Date.now() >= Number(session.expiresAt) - 60000) {
-      clearSession();
-      return null;
-    }
-    return session.user;
-  }
-
-  function logout() {
-    clearSession();
-    remove(sessionStorage, STORE.flow);
-    notify();
-  }
-
-  function notify() {
-    document.dispatchEvent(new CustomEvent("ryause:auth", { detail: currentUser() }));
-  }
-
-  /* ----------------------------------------------------------------------
-     OAuth2 + PKCE
-     ---------------------------------------------------------------------- */
-
-  function login() {
-    if (busy) return Promise.reject(new Error("A Discord login is already in progress."));
-    if (!isConfigured()) {
-      return Promise.reject(new Error("Discord login is not configured yet: add the Client ID in assets/js/auth.js."));
-    }
-    if (!window.crypto || !crypto.subtle || typeof TextEncoder === "undefined") {
-      return Promise.reject(new Error("This browser cannot complete the Discord login. Open the site over HTTPS in a current browser."));
-    }
-
-    busy = true;
-    var verifier = randomToken(64);
-    var state = randomToken(24);
-
-    return sha256(verifier).then(function (challenge) {
-      writeFlow({
-        verifier: verifier,
-        state: state,
-        redirectUri: redirectUri(),
-        createdAt: Date.now()
-      });
-      var query = [
-        "response_type=code",
-        "client_id=" + encodeURIComponent(CONFIG.clientId),
-        "redirect_uri=" + encodeURIComponent(redirectUri()),
-        "scope=" + encodeURIComponent(CONFIG.scope),
-        "state=" + encodeURIComponent(state),
-        "code_challenge=" + encodeURIComponent(challenge),
-        "code_challenge_method=S256"
-      ];
-      location.href = "https://discord.com/oauth2/authorize?" + query.join("&");
-    });
-  }
-
-  function exchangeCode(code) {
-    var flow = readFlow();
-    var body = new URLSearchParams();
-    body.set("client_id", CONFIG.clientId);
-    body.set("grant_type", "authorization_code");
-    body.set("code", code);
-    body.set("redirect_uri", flow.redirectUri || redirectUri());
-    body.set("code_verifier", flow.verifier || "");
-
-    return fetch("https://discord.com/api/oauth2/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-      credentials: "omit"
-    }).then(function (response) {
-      return response.json().catch(function () {
-        return {};
-      }).then(function (data) {
-        if (!response.ok || !data.access_token) {
-          throw new Error(data.error_description || data.error ||
-            ("Discord rejected the login (HTTP " + response.status + ")."));
-        }
-        return data;
-      });
-    });
-  }
-
-  function fetchUser(accessToken) {
-    return fetch("https://discord.com/api/users/@me", {
-      headers: { Authorization: "Bearer " + accessToken },
-      credentials: "omit"
-    }).then(function (response) {
-      return response.json().catch(function () {
-        return {};
-      }).then(function (user) {
-        if (!response.ok || !user.id) {
-          throw new Error(user.message || "Could not read your Discord profile.");
-        }
-        return user;
-      });
-    });
   }
 
   function cleanUrl() {
@@ -244,63 +110,67 @@
     }
   }
 
-  function handleCallback() {
-    var params = new URLSearchParams(location.search);
-    var error = params.get("error");
-    if (error) {
-      remove(sessionStorage, STORE.flow);
-      cleanUrl();
-      return Promise.reject(new Error(error === "access_denied"
-        ? "You cancelled the Discord login."
-        : (params.get("error_description") || "Discord returned an error: " + error)));
+  function readUrlError() {
+    var search = new URLSearchParams(location.search);
+    var hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var code = search.get("error") || hash.get("error");
+    if (!code) return null;
+    var description = search.get("error_description") || hash.get("error_description") || "";
+    if (code === "access_denied") return new Error("You cancelled the Discord login.");
+    return new Error(description || "Discord returned an error: " + code);
+  }
+
+  function hasProviderResponse() {
+    var search = new URLSearchParams(location.search);
+    var hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    return search.has("code") || search.has("error") ||
+      hash.has("access_token") || hash.has("error");
+  }
+
+  /* ----------------------------------------------------------------------
+     Session actions
+     ---------------------------------------------------------------------- */
+
+  function login() {
+    if (busy) return Promise.reject(new Error("A Discord login is already in progress."));
+
+    var sb = getClient();
+    if (!sb) {
+      return Promise.reject(new Error("Discord login could not load. Check your connection and refresh the page."));
     }
 
-    var code = params.get("code");
-    if (!code) {
-      busy = false;
-      return Promise.resolve(currentUser());
-    }
-
-    var returnedState = params.get("state") || "";
-    var flow = readFlow();
-    cleanUrl();
-
-    if (!flow.verifier || !flow.state || returnedState !== flow.state) {
-      remove(sessionStorage, STORE.flow);
-      busy = false;
-      return Promise.reject(new Error("The login response did not match this browser. Please try again."));
-    }
-    if (flow.createdAt && Date.now() - Number(flow.createdAt) > 10 * 60 * 1000) {
-      remove(sessionStorage, STORE.flow);
-      busy = false;
-      return Promise.reject(new Error("The login took too long and expired. Please try again."));
-    }
-
-    return exchangeCode(code).then(function (token) {
-      return fetchUser(token.access_token).then(function (user) {
-        saveSession({
-          user: {
-            id: user.id,
-            username: user.username,
-            global_name: user.global_name || null,
-            discriminator: user.discriminator || null,
-            avatar: user.avatar || null
-          },
-          accessToken: token.access_token,
-          refreshToken: token.refresh_token || "",
-          scope: token.scope || CONFIG.scope,
-          savedAt: Date.now(),
-          expiresAt: Date.now() + Math.max(60, Number(token.expires_in) || 604800) * 1000
-        });
-        remove(sessionStorage, STORE.flow);
+    busy = true;
+    return sb.auth.signInWithOAuth({
+      provider: "discord",
+      options: {
+        redirectTo: redirectUri()
+      }
+    }).then(function (result) {
+      if (result && result.error) {
         busy = false;
-        notify();
-        return user;
-      });
+        throw result.error;
+      }
+      /* The browser is navigating to Discord; keep busy until the page unloads. */
     }).catch(function (error) {
       busy = false;
       throw error;
     });
+  }
+
+  function logout() {
+    var sb = getClient();
+    if (!sb) return Promise.resolve();
+
+    return sb.auth.signOut().then(function () {
+      notify();
+    }).catch(function (error) {
+      notify();
+      throw error;
+    });
+  }
+
+  function notify() {
+    document.dispatchEvent(new CustomEvent("ryause:auth"));
   }
 
   /* ----------------------------------------------------------------------
@@ -326,21 +196,22 @@
     button.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
-  function renderAccountChip() {
+  function renderAccountChip(session) {
     var actions = document.querySelector(".header-actions");
     if (!actions) return;
 
     var existing = actions.querySelector(".auth-entry");
     if (existing) existing.remove();
+    accountMenuOpen = false;
 
-    var user = currentUser();
+    var user = userFromSession(session);
     var entry = document.createElement("div");
     entry.className = "auth-entry";
 
     if (!user) {
       var link = document.createElement("a");
       link.className = "btn btn-ghost btn-sm auth-login";
-      link.href = "login.html";
+      link.href = isLoginPage() ? homeUrl() + "login.html" : "login.html";
       link.appendChild(discordIcon());
       var label = document.createElement("span");
       label.textContent = "Login";
@@ -407,7 +278,10 @@
       logoutButton.setAttribute("role", "menuitem");
       logoutButton.textContent = "Log out";
       logoutButton.addEventListener("click", function () {
-        logout();
+        logout().catch(function () {
+          /* even if the network call fails, the local session is gone */
+        });
+        renderAccountChip(null);
       });
 
       menu.appendChild(title);
@@ -424,6 +298,12 @@
     } else {
       actions.appendChild(entry);
     }
+  }
+
+  function refreshChip() {
+    getSession().then(renderAccountChip).catch(function () {
+      renderAccountChip(null);
+    });
   }
 
   /* ----------------------------------------------------------------------
@@ -463,13 +343,13 @@
 
   function showSignedOut() {
     var elements = loginElements();
-    if (!elements.login) return;
+    if (!elements.card || !elements.login) return;
     elements.card.setAttribute("data-state", "signed-out");
     if (elements.user) elements.user.hidden = true;
     if (elements.logo) elements.logo.hidden = false;
     if (elements.title) elements.title.textContent = "Sign in with Discord";
     if (elements.copy) {
-      elements.copy.textContent = "Use your Discord account to sign in to the Ryause site. Only your username, display name and avatar are requested.";
+      elements.copy.textContent = "Use your Discord account to sign in to the Ryause site. Only your username, display name and avatar are used.";
     }
     elements.login.hidden = false;
     elements.login.disabled = !isConfigured();
@@ -479,14 +359,13 @@
       elements.note.hidden = false;
       elements.note.textContent = isConfigured()
         ? "Discord login is free and takes a few seconds. Ryause never sees your password."
-        : "Login is not configured yet: add the Discord Client ID in assets/js/auth.js.";
+        : "Login is not configured yet: add the Supabase URL and publishable key in assets/js/auth.js.";
     }
-    if (!isConfigured()) showError(new Error("Discord login is not configured yet."));
   }
 
   function showSignedIn(user, justNow) {
     var elements = loginElements();
-    if (!elements.user) return;
+    if (!elements.card || !elements.user) return;
     elements.card.setAttribute("data-state", "signed-in");
     if (elements.logo) elements.logo.hidden = true;
     if (elements.title) elements.title.textContent = justNow ? "You're signed in" : "Discord account";
@@ -515,6 +394,14 @@
     }
   }
 
+  function showFinishing() {
+    var elements = loginElements();
+    if (elements.title) elements.title.textContent = "Finishing sign-in…";
+    if (elements.copy) elements.copy.textContent = "Checking your Discord response…";
+    if (elements.login) elements.login.hidden = true;
+    if (elements.note) elements.note.hidden = true;
+  }
+
   function initLoginPage() {
     var elements = loginElements();
     if (!elements.card) return;
@@ -531,27 +418,44 @@
     }
     if (elements.logout) {
       elements.logout.addEventListener("click", function () {
-        logout();
-        showSignedOut();
+        elements.logout.disabled = true;
+        logout().then(function () {
+          showSignedOut();
+        }).catch(function () {
+          showSignedOut();
+        }).then(function () {
+          elements.logout.disabled = false;
+        });
       });
     }
 
-    var params = new URLSearchParams(location.search);
-    var fromDiscord = params.has("code") || params.has("error");
-    if (fromDiscord) {
-      if (elements.title) elements.title.textContent = "Finishing sign-in…";
-      if (elements.copy) elements.copy.textContent = "Checking your Discord response…";
-      if (elements.login) elements.login.hidden = true;
-      handleCallback().then(function (user) {
-        if (user) showSignedIn(user, true);
-        else showSignedOut();
-      }).catch(showError);
+    if (!getClient()) {
+      showSignedOut();
+      showError(new Error("Discord login could not load. Check your connection and refresh the page."));
       return;
     }
 
-    var user = currentUser();
-    if (user) showSignedIn(user, false);
-    else showSignedOut();
+    var urlError = readUrlError();
+    var fromProvider = hasProviderResponse();
+    if (fromProvider) showFinishing();
+
+    getSession().then(function (session) {
+      cleanUrl();
+      if (session) {
+        showSignedIn(userFromSession(session), fromProvider);
+        return;
+      }
+      showSignedOut();
+      if (urlError) {
+        showError(urlError);
+      } else if (fromProvider) {
+        showError(new Error("Sign-in could not be completed. Please try again."));
+      }
+    }).catch(function (error) {
+      cleanUrl();
+      showSignedOut();
+      showError(error);
+    });
   }
 
   /* ----------------------------------------------------------------------
@@ -569,33 +473,47 @@
   });
 
   document.addEventListener("ryause:auth", function () {
-    if (isLoginPage()) return;
-    renderAccountChip();
+    if (!isLoginPage()) refreshChip();
   });
 
   window.addEventListener("storage", function (event) {
-    if (event.key === STORE.session) renderAccountChip();
+    if (event.key === STORAGE_KEY) refreshChip();
   });
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () {
-      if (isLoginPage()) initLoginPage();
-      else renderAccountChip();
+  function watchAuth() {
+    var sb = getClient();
+    if (!sb) return;
+    sb.auth.onAuthStateChange(function (event, session) {
+      if (isLoginPage()) return;
+      /* Keep this callback synchronous: no calls back into supabase here. */
+      renderAccountChip(session);
     });
-  } else if (isLoginPage()) {
-    initLoginPage();
+  }
+
+  function boot() {
+    if (isLoginPage()) {
+      initLoginPage();
+      return;
+    }
+    refreshChip();
+    watchAuth();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
   } else {
-    renderAccountChip();
+    boot();
   }
 
   window.RyauseAuth = {
-    config: CONFIG,
     login: login,
     logout: logout,
-    currentUser: currentUser,
+    getSession: getSession,
+    userFromSession: userFromSession,
     redirectUri: redirectUri,
     homeUrl: homeUrl,
     avatarUrl: avatarUrl,
-    displayName: displayName
+    displayName: displayName,
+    client: getClient
   };
 })();

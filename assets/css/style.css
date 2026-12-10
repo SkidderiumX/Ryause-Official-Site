@@ -1769,6 +1769,10 @@ kbd {
   fill: currentColor;
 }
 
+.auth-logo[hidden] {
+  display: none !important;
+}
+
 .auth-card h1 {
   margin: 18px 0 8px;
   font-size: 1.5rem;

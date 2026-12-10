@@ -29,36 +29,43 @@ assets/
     img/gui.png         ClickGUI screenshot
 tools/
     export-modules.py   regenerates assets/data/modules.js
+supabase/
+    schema.sql          profiles table, RLS policies and signup trigger
 ```
 
 ## Discord login
 
-The header of `index.html` and `clickgui.html` shows a **Login** button; `login.html` handles
-the OAuth2 callback. The page uses the authorization-code flow with **PKCE**, so it works on a
-static host and the Discord **Client Secret is never stored in this repository**.
+Login is handled by **Supabase Auth** with the Discord provider. The browser only ever sees the
+Supabase **publishable key**; the Discord Client Secret lives in the Supabase dashboard, and the
+Row Level Security policies in `supabase/schema.sql` protect the data.
 
-Discord Developer Portal setup:
+Setup:
 
-1. Create (or open) the application.
-2. Open **OAuth2 → Redirects** and add:
+1. Supabase dashboard → **Authentication → Providers → Discord** → enable, then paste the
+   Discord application's **Client ID** and **Client Secret**.
+2. Discord Developer Portal → **OAuth2 → Redirects** → add the callback Supabase shows you:
 
    ```
-   https://skidderiumx.github.io/Ryause-Official-Site/login.html
+   https://<project-ref>.supabase.co/auth/v1/callback
    ```
 
-3. Copy the **Client ID** into `CONFIG.clientId` at the top of `assets/js/auth.js`.
-4. Leave `CONFIG.redirectUri` empty to derive `<origin><folder>/login.html`, or set it
-   explicitly to the exact URL registered above.
+   (Not `login.html` — Discord now talks to Supabase, which forwards the user back to the site.)
+3. Supabase → **Authentication → URL Configuration**:
+   - **Site URL:** `https://skidderiumx.github.io/Ryause-Official-Site/`
+   - **Redirect URLs:** `https://skidderiumx.github.io/Ryause-Official-Site/**`,
+     `http://localhost:3000/**`, `http://127.0.0.1:3000/**`
+4. Put the project URL and publishable key at the top of `assets/js/auth.js`.
+5. Run `supabase/schema.sql` in the SQL Editor once; the trigger creates a `profiles` row on
+   first login.
 
-The requested scope is `identify` (user id, username, display name, avatar). Change
-`CONFIG.scope` if you add `email` later. Tokens are kept in `localStorage` and discarded when
-they expire; **Log out** in the header menu clears them.
+The requested scope is Supabase's default for Discord (`identify` plus `email`); the site only
+stores and shows the username, display name and avatar. Sessions are persisted by `supabase-js`
+and refreshed automatically; **Log out** in the header menu clears them.
 
-> **Local preview:** the redirect URI must match exactly. To test on
-> `http://localhost:3000`, add `http://localhost:3000/login.html` to the portal as well, and
-> serve the folder with the command below. Registration and server-side profile storage are
-> intentionally not implemented yet — those need a backend and the Client Secret must stay on
-> that backend.
+> **Local preview:** add `http://localhost:3000/login.html` (and the `127.0.0.1` variant) to the
+> Supabase redirect allow list, then serve the folder with the command below. Registration is
+> implicit — the first Discord login inserts the profile row — while profile editing and
+> server-side data are intentionally not implemented yet.
 
 ## Local preview
 
